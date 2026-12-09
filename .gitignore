@@ -1,0 +1,29 @@
+# Terraform state, plan, and variable files
+.terraform/
+*.tfstate
+*.tfstate.*
+terraform.tfvars
+*.tfvars
+!*.tfvars.example
+*.tfplan
+tf.plan
+
+# Environment variables and secrets
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+kubeconfig
+
+# Verification outputs and build/runtime artifacts
+verify-out/
+__pycache__/
+*.pyc
+.venv/
+node_modules/
+.DS_Store
+
+# Uploaded receipt files (keep directory placeholder only)
+app/uploads/*
+!app/uploads/.gitkeep
