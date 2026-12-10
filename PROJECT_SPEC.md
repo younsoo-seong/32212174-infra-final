@@ -30,9 +30,9 @@ ClearLedger는 다중 웹 서버(`web01`, `web02`) 로드밸런싱 환경에서�
 ---
 
 ## 3. 규모 가정
-- **등록 모임 수**: 100개
-- **전체 사용자 수**: 2,000명
-- **최대 동시 접속자 수**: 200명 (월말 결산 공시 및 회비 마감 시점 기준)
+- **등록 모임 수**: 1,000개
+- **전체 사용자 수**: 20,000명
+- **최대 동시 접속자 수**: 1,000명 (월말 결산·감사 시점의 고해상도 영수증 PDF 렌더링 및 대량 감사 로그 조회 포함)
 
 ---
 
@@ -55,21 +55,21 @@ ClearLedger는 다중 웹 서버(`web01`, `web02`) 로드밸런싱 환경에서�
 | 데이터 백업·복구 목표 | DB 및 영수증 파일 **RPO 15분 / RTO 10분** | 정기 백업 스크립트 및 복구 리허설 검증 |
 
 ### 트레이드오프 (후순위 양보 사항)
-- **초저비용(비용 효율) 양보**: 웹 계층 이중화(`web01`, `web02`)에 따른 유휴 컴퓨트 비용을 감수하고 가용성을 우선한다.
+- **초저비용(비용 효율) 양보**: 웹 계층 이중화(`web01`, `web02`) 및 상위 컴퓨트 오퍼링(`Large`/`XLarge`) 배치를 통해 비용 효율성을 일부 양보하는 대신, 피크 트래픽(동접 1,000명) 대비 충분한 안전율과 데이터·관측 통합 노드(`data01`)의 I/O·메모리 여유를 확보하여 가용성과 안정성을 우선한다.
 - **극단적 쓰기 저지연 양보**: 영수증 파일 검증·해시 처리, 공유 스토리지 저장 및 감사 로그(`audit_logs`) 동기 기록으로 인해 쓰기 요청은 **p95 < 400ms** 수준을 허용한다.
 
 ---
 
 ## 5. 인프라 아키텍처 (Solid Cloud 자원 배치)
-Solid Cloud 할당 한도 **6 vCPU / 12 GiB RAM** 중 **5 vCPU / 10 GiB RAM**을 사용합니다.
+Solid Cloud 할당 한도 **24 vCPU / 48 GiB RAM** 중 **20 vCPU / 40 GiB RAM**을 사용합니다.
 
 | 노드명 | 스펙 (vCPU / RAM) | 네트워크 영역 | 역할 및 배치 구성요소 |
 | :--- | :--- | :--- | :--- |
-| `lb01` | Small (1 vCPU / 2 GiB) | 경계 (DMZ) | Nginx 리버스 프록시 및 로드밸런서, TLS(443, 80→301) 종단, 업로드 크기 5MB 제한, Rate Limit |
-| `web01` | Small (1 vCPU / 2 GiB) | 내부망 | Stateless ClearLedger 앱 컨테이너 (1호기) |
-| `web02` | Small (1 vCPU / 2 GiB) | 내부망 | Stateless ClearLedger 앱 컨테이너 (2호기, 이중화) |
-| `data01` | Medium (2 vCPU / 4 GiB) | 내부망 | DB (MariaDB/PostgreSQL) + Redis (`requirepass` 활성화) + 영수증 공유 스토리지 (MinIO 또는 공유 볼륨) + Prometheus/Grafana 통합 배치 *(향후 운영 확장 시 관측 서버 별도 분리 대상)* |
-| **합계** | **5 vCPU / 10 GiB** | — | 한도(6 vCPU / 12 GiB) 대비 1 vCPU / 2 GiB 여유 확보 |
+| `lb01` | Large (4 vCPU / 8 GiB) | 경계 (DMZ) | Nginx 리버스 프록시 및 로드밸런서, TLS(443, 80→301) 종단, 업로드 크기 제한, Rate Limit |
+| `web01` | Large (4 vCPU / 8 GiB) | 내부망 | Stateless ClearLedger 앱 컨테이너 (1호기) |
+| `web02` | Large (4 vCPU / 8 GiB) | 내부망 | Stateless ClearLedger 앱 컨테이너 (2호기, 이중화) |
+| `data01` | XLarge (8 vCPU / 16 GiB) | 내부망 | DB (MariaDB/PostgreSQL) + Redis (`requirepass` 활성화) + 영수증 공유 스토리지 (MinIO 또는 공유 볼륨) + Prometheus/Grafana 통합 배치 *(향후 운영 확장 시 관측 서버 별도 분리 대상)* |
+| **합계** | **20 vCPU / 40 GiB** | — | 한도(24 vCPU / 48 GiB) 대비 **4 vCPU / 8 GiB** 여유 확보 |
 
 ---
 

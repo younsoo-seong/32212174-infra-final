@@ -36,11 +36,11 @@
 
 ```mermaid
 flowchart LR
-    Client["사용자 / 총무 (HTTPS 443)"] --> LB["lb01 (DMZ, 1 vCPU / 2 GiB)\nNginx TLS · Load Balancer\n5MB 제한 · Rate Limit"]
+    Client["사용자 / 총무 (HTTPS 443)"] --> LB["lb01 (DMZ, Large 4 vCPU / 8 GiB)\nNginx TLS · Load Balancer\n업로드 제한 · Rate Limit"]
     subgraph Internal["내부망 (외부 직접 접근 차단)"]
-        LB --> Web1["web01 (1 vCPU / 2 GiB)\nClearLedger App Container"]
-        LB --> Web2["web02 (1 vCPU / 2 GiB)\nClearLedger App Container"]
-        Web1 --> Data["data01 (2 vCPU / 4 GiB)\nDB · Redis(requirepass)\n영수증 공유 스토리지\nPrometheus · Grafana"]
+        LB --> Web1["web01 (Large 4 vCPU / 8 GiB)\nClearLedger App Container"]
+        LB --> Web2["web02 (Large 4 vCPU / 8 GiB)\nClearLedger App Container"]
+        Web1 --> Data["data01 (XLarge 8 vCPU / 16 GiB)\nDB · Redis(requirepass)\n영수증 공유 스토리지\nPrometheus · Grafana"]
         Web2 --> Data
     end
 ```
@@ -98,6 +98,6 @@ docker compose -f app/docker-compose.local.yml up -d --build
 | IaC / 컨테이너 취약점 (`HIGH`·`CRITICAL`) | 0건 | *측정 예정* | Trivy / Checkov |
 | 시크릿 유출 탐지 | 0건 | *측정 예정* | gitleaks |
 | 비인가 쓰기 요청 차단율 | 100% | *측정 예정* | API 보안 테스트 |
-| 동접 200명 기준 쓰기 p95 지연시간 | < 400ms | *측정 예정* | k6 부하 테스트 |
+| 동접 1,000명 기준 쓰기 p95 지연시간 | < 400ms | *측정 예정* | k6 부하 테스트 |
 | `web01` 중단 시 무중단 페일오버 시간 | ≤ 10초 | *측정 예정* | S1 장애 시나리오 |
 | DB 및 영수증 백업·복구 (RPO / RTO) | 15분 / 10분 | *측정 예정* | 백업·복구 리허설 |
