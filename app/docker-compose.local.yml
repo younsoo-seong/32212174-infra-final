@@ -1,0 +1,50 @@
+services:
+  redis:
+    image: redis:7.4-alpine
+    restart: unless-stopped
+    environment:
+      REDIS_PASSWORD: ${REDIS_PASSWORD:-localdev-redis-pass}
+    command:
+      - sh
+      - -c
+      - exec redis-server --requirepass "$REDIS_PASSWORD" --appendonly yes
+    healthcheck:
+      test: ["CMD-SHELL", "REDISCLI_AUTH=\"$REDIS_PASSWORD\" redis-cli ping | grep -q PONG"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+    volumes:
+      - clearledger_redis:/data
+
+  backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    environment:
+      APP_VERSION: "1.0.0"
+      JWT_SECRET: ${JWT_SECRET:-localdev-clearledger-jwt-hmac-key-32bytes-min}
+      DATABASE_URL: ${DATABASE_URL:-}
+      REDIS_URL: redis://:${REDIS_PASSWORD:-localdev-redis-pass}@redis:6379/0
+      CACHE_TTL: ${CACHE_TTL:-30}
+      UPLOAD_DIR: /app/uploads
+    depends_on:
+      redis:
+        condition: service_healthy
+    volumes:
+      - clearledger_uploads:/app/uploads
+
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    ports:
+      - "8080:8080"
+    depends_on:
+      backend:
+        condition: service_healthy
+
+volumes:
+  clearledger_redis:
+  clearledger_uploads:

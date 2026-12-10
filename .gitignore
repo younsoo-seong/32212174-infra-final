@@ -23,6 +23,8 @@ __pycache__/
 .venv/
 node_modules/
 .DS_Store
+*.tar
+*.db
 
 # Uploaded receipt files (keep directory placeholder only)
 app/uploads/*

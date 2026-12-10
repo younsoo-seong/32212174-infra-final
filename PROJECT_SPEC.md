@@ -11,14 +11,21 @@
 
 ---
 
-## 2. 핵심 기능 (MVP 3종 + 헬스체크)
+## 2. 핵심 기능
+
+ClearLedger는 다중 웹 서버(`web01`, `web02`) 로드밸런싱 환경에서도 세션이 유지되도록 **Stateless JWT(`Authorization: Bearer <token>`) 인증**과 **모임별 5단계 RBAC(`OWNER` 회장 · `VICE_OWNER` 부회장 · `TREASURER` 총무 · `AUDITOR` 감사 · `MEMBER` 모임원)**를 기반으로 동작합니다.
 
 | 구분 | 메서드 및 경로 | 접근 권한 | 핵심 동작 및 요구사항 |
 | :--- | :--- | :--- | :--- |
-| 잔액 확인 | `GET /api/balance` | 구성원(공개 조회) | 현재 공금 잔액 반환, Redis 캐싱 적용 |
-| 입출금 내역 확인 | `GET /api/transactions` | 구성원(공개 조회) | 입출금 내역 및 영수증 증빙 정보 반환, Redis 캐싱 적용 |
-| 내역 입력 + 영수증 첨부 | `POST /api/transactions` | 총무 전용 (`X-Admin-Token`) | 토큰 인가 검증, 영수증 사진 공유 스토리지 저장, `audit_logs` 감사 로그 기록, 등록 즉시 Redis 캐시 무효화 |
-| 헬스체크 | `GET /healthz` | 로드밸런서 / 관측 시스템 | 서비스 정상 상태 확인 (HTTP 200 반환) |
+| 회원가입 · 로그인 · 내 정보 | `POST /api/auth/register`, `POST /api/auth/login`, `GET/PATCH /api/auth/me`, `PATCH /api/auth/password` | 공개 / 인증 사용자 | 비밀번호 해시 저장(`scrypt`/PBKDF2), 비밀번호 재입력 일치 검증, 32바이트 이상 HS256 JWT 발급(Stateless) |
+| 모임 생성 · 조회 · 설정 | `GET/POST /api/groups`, `PATCH/DELETE /api/groups/<id>` | 인증 사용자 / 회장(`OWNER`) | 누구나 새 모임 생성 가능(생성자가 자동 `OWNER`), 소속 모임 전환, 모임 수정·삭제는 `OWNER` 전용 |
+| 회원 검색 · 초대 · 역할 관리 | `GET /api/users/search`, `GET/POST /api/groups/<id>/members`, `PATCH/DELETE /api/groups/<id>/members/<uid>`, `POST /api/groups/<id>/transfer-owner` | 모임원 / 회장·부회장 | 회원 아이디 검색 및 초대, 5단계 역할 변경·회장 위임(`OWNER` 전용), 부회장은 일반 `MEMBER` 초대·제거만 가능 |
+| 모임별 잔액 확인 | `GET /api/groups/<id>/balance` | 해당 모임원 전체 | 현재 잔액, 누적 수입/지출, 카테고리별 지출 합계, 최신 잔액 인증 사진 정보 반환 (Redis Cache-Aside, `?nocache=1` 지원) |
+| 입출금 내역 조회 · 내보내기 | `GET /api/groups/<id>/transactions`, `/transactions/export`, `/transactions/export.pdf` | 해당 모임원 전체 | 유형·카테고리·월·키워드 필터링, 페이지네이션, 기간별 합계, CSV 및 한글 PDF 결산 보고서 저장 (Redis Cache-Aside) |
+| 장부 등록 · 수정 · 삭제 + 증빙 | `POST /api/groups/<id>/transactions`, `PATCH/DELETE /api/groups/<id>/transactions/<tx_id>` | `OWNER`, `VICE_OWNER`, `TREASURER` | 역할 검증(403 차단), 영수증·통장 잔액 사진(5MB·Magic Bytes 검증·SHA-256) 로컬/S3 저장, 수정 전/후 Diff 감사 로그 기록, Redis 캐시 즉시 무효화 |
+| 증빙 자료 보호 조회 | `GET /receipts/<filename>`, `GET /proofs/<filename>` | 해당 모임원 전체 | JWT 인증 및 모임 소속 검증 후 파일 제공 (`secure_filename` 경로 탐색 차단) |
+| 감사 로그 조회 · 내보내기 | `GET /api/groups/<id>/audit`, `/audit/export` | `OWNER`, `VICE_OWNER`, `AUDITOR` | **총무(`TREASURER`) 접근 403 차단**, 다중 작업 유형 필터, 입력 기간(`occurred`)·등록 기간(`created`) 이중 조회, CSV 내보내기 |
+| 헬스체크 · 관측성 | `GET /healthz`, `GET /api/health`, `GET /metrics` | 로드밸런서 / Prometheus | `/healthz` 외부 의존성 없는 HTTP 200 반환, `/metrics` 요청 수·캐시 히트/미스·인증 차단 수 노출 |
 
 ---
 
@@ -37,7 +44,7 @@
 | IaC/컨테이너 정적 취약점 | Trivy / Checkov `HIGH`·`CRITICAL` **0건** | CI 및 로컬 정적 분석 통과 |
 | 전송 구간 암호화 | TLS(HTTPS) 적용률 **100%** | Nginx 443 종단, 80 → 301 강제 리다이렉트 |
 | 내부 데이터 계층 격리 | DB·Redis·스토리지 외부 직접 접근 **0건** | 내부망 격리 및 방화벽/보안그룹 통제 |
-| 비인가 쓰기 요청 차단 | 비인가 `POST` 차단율 **100%** | 유효하지 않은 `X-Admin-Token` 요청에 HTTP 401/403 반환 |
+| 비인가 쓰기 요청 차단 | 비인가 쓰기·감사 조회 차단율 **100%** | 유효하지 않은 JWT에 HTTP 401, 권한 없는 역할 요청에 HTTP 403 반환 |
 | 회계 변경 감사 추적 | 감사 로그(`audit_logs`) 기록률 **100%** | 모든 내역 등록·변경 트랜잭션에 감사 로그 동시 기록 |
 
 ### 2순위: 가용성
@@ -88,13 +95,13 @@ Solid Cloud 할당 한도 **6 vCPU / 12 GiB RAM** 중 **5 vCPU / 10 GiB RAM**을
 
 ## 7. 전체 Phase 로드맵
 
-| Phase | 브랜치명 | 주요 산출물 및 목표 |
-| :--- | :--- | :--- |
-| **Phase 0** | `chore/init-setup` | `.gitignore`, `GEMINI.md`, `PROJECT_SPEC.md`, `README.md`, `ai-log.md`, `THIRD_PARTY.md` 초기 보안 방어선 및 명세 세팅 |
-| **Phase 1** | `feat/app-mvp` | ClearLedger 백엔드 MVP 3종 + `/healthz`, DB 스키마(`audit_logs` 포함), Redis 캐싱·무효화, 공유 스토리지 연동, 단위/통합 테스트 |
-| **Phase 2** | `feat/container-local` | 멀티스테이지 비루트 `Dockerfile`, 로컬 Docker Compose 스택, Trivy 이미지/설정 스캔 및 로컬 재현 검증 |
-| **Phase 3** | `feat/terraform-infra` | Solid Cloud IaC (`main.tf`, `variables.tf`, `outputs.tf`, `terraform.tfvars.example`), 네트워크 격리·보안그룹, `fmt`/`validate`/`trivy config` 통과 |
-| **Phase 4** | `feat/deploy-tls-lb` | `lb01` Nginx TLS(443, 80→301)·로드밸런싱·5MB 제한, `web01`/`web02` 배포, `data01` 데이터 계층 구축 및 End-to-End 검증 |
-| **Phase 5** | `feat/observability-backup` | Prometheus/Grafana 대시보드·알람 구성, DB·영수증 자동 백업 및 RPO/RTO 복구 리허설 |
-| **Phase 6** | `feat/scenarios-loadtest` | k6 부하 테스트(동접 200명 기준), S4 보안 사고 대응 및 S1 웹 장애 페일오버 시나리오 실행·측정 |
-| **Phase 7** | `docs/final-polish` | 최종 검증 수치 반영, `README.md`·`ai-log.md`·`THIRD_PARTY.md` 마감, 제출물 최종 점검 |
+| Phase | 브랜치명 | 주요 산출물 및 목표 | 진행 현황 |
+| :--- | :--- | :--- | :--- |
+| **Phase 0** | `chore/init-setup` | `.gitignore`, `GEMINI.md`, `PROJECT_SPEC.md`, `README.md`, `ai-log.md`, `THIRD_PARTY.md` 초기 보안 방어선 및 명세 세팅 | **완료** |
+| **Phase 1** | `feat/clearledger-app` | ClearLedger 백엔드(`app/backend/`)·프론트엔드(`app/frontend/`) 분리 풀스택 웹(JWT·모임·5단계 RBAC·장부/증빙·감사로그·Redis 캐싱·`/healthz`·`/metrics`) | **완료** |
+| **Phase 2** | `feat/clearledger-app` | 멀티스테이지 비루트(`USER 10001`, `/home/appuser`) `Dockerfile` 2종, `app/docker-compose.local.yml`, Trivy 이미지 스캔 `HIGH`/`CRITICAL` 0건 및 E2E 재현 검증 | **완료** |
+| **Phase 3** | `feat/terraform-infra` | Solid Cloud IaC (`main.tf`, `variables.tf`, `outputs.tf`, `terraform.tfvars.example`), 네트워크 격리·보안그룹, `fmt`/`validate`/`trivy config` 통과 | 예정 |
+| **Phase 4** | `feat/deploy-tls-lb` | `lb01` Nginx TLS(443, 80→301)·로드밸런싱·업로드 제한, `web01`/`web02` 배포, `data01` 데이터 계층 구축 및 End-to-End 검증 | 예정 |
+| **Phase 5** | `feat/observability-backup` | Prometheus/Grafana 대시보드·알람 구성, DB·영수증 자동 백업 및 RPO/RTO 복구 리허설 | 예정 |
+| **Phase 6** | `feat/scenarios-loadtest` | k6 부하 테스트(동접 200명 기준), S4 보안 사고 대응 및 S1 웹 장애 페일오버 시나리오 실행·측정 | 예정 |
+| **Phase 7** | `docs/final-polish` | 최종 검증 수치 반영, `README.md`·`ai-log.md`·`THIRD_PARTY.md` 마감, 제출물 최종 점검 | 예정 |
