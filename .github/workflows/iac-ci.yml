@@ -44,14 +44,14 @@ jobs:
         run: terraform validate
 
       - name: Trivy IaC & Policy as Code (Rego) Scan
-        uses: aquasecurity/trivy-action@0.28.0
-        with:
-          scan-type: "config"
-          scan-ref: "./terraform"
-          config-check: "./terraform/policies"
-          severity: "HIGH,CRITICAL"
-          exit-code: "1"
-          format: "table"
+        run: |
+          docker run --rm -v "${{ github.workspace }}:/work:ro" \
+            aquasec/trivy:0.76.1 config /work/terraform \
+            --config-check /work/terraform/policies \
+            --severity HIGH,CRITICAL \
+            --exit-code 1 \
+            --format table
+
 
       - name: Gitleaks Secret Scan
         uses: gitleaks/gitleaks-action@v2
