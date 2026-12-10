@@ -7,10 +7,13 @@
 ---
 
 ## 1. 서비스 핵심 기능
-1. **잔액 확인 (`GET /api/balance`)**: 모임 공금의 현재 잔액을 조회합니다. (Redis 캐싱 적용)
-2. **입출금 내역 확인 (`GET /api/transactions`)**: 입출금 내역과 영수증 증빙을 투명하게 조회합니다. (Redis 캐싱 적용)
-3. **총무 전용 내역 입력 및 영수증 첨부 (`POST /api/transactions`)**: `X-Admin-Token` 인가를 통과한 총무만 내역과 영수증 사진을 등록할 수 있으며, 공유 스토리지 저장·`audit_logs` 감사 로그 기록·Redis 캐시 즉시 무효화를 수행합니다.
-4. **헬스체크 (`GET /healthz`)**: 로드밸런서 및 모니터링 시스템용 상태 확인 엔드포인트(HTTP 200)를 제공합니다.
+1. **회원가입 · 로그인 (Stateless JWT)**: `Authorization: Bearer <token>` 기반 인증으로 다중 웹 서버(`web01`, `web02`) 로드밸런싱 환경에서도 세션이 유지됩니다. (비밀번호 재입력 검증 포함)
+2. **모임 관리 및 5단계 역할 제어(RBAC)**: 모임 생성·전환·설정 및 회원 아이디 검색·초대 기능을 제공하며, **회장(`OWNER`) · 부회장(`VICE_OWNER`) · 총무(`TREASURER`) · 감사(`AUDITOR`) · 모임원(`MEMBER`)** 5단계 권한을 API와 UI 모두에서 검증합니다.
+3. **모임별 공금 장부 · 증빙 · 내보내기**:
+   - **조회 (`GET /api/groups/<id>/balance`, `/transactions`)**: 모임원 전체가 잔액, 카테고리별 지출, 입출금 내역, 영수증·통장 잔액 인증 사진을 조회하며 CSV 및 한글 PDF 결산 보고서 저장을 지원합니다. (Redis Cache-Aside 적용)
+   - **등록 · 수정 · 삭제 (`POST/PATCH/DELETE /api/groups/<id>/transactions`)**: `OWNER`, `VICE_OWNER`, `TREASURER`만 가능하며(비인가 요청 HTTP 401/403 차단), 영수증·잔액 사진(5MB·Magic Bytes 검증·SHA-256 해시) 저장, 감사 로그 기록, Redis 캐시 즉시 무효화를 수행합니다.
+4. **감사 로그 조회 (`GET /api/groups/<id>/audit`)**: `OWNER`, `VICE_OWNER`, `AUDITOR` 전용으로 입력 기간·등록 기간 이중 조회, 다중 작업 유형 필터, CSV 내보내기를 제공합니다. (`TREASURER` 접근 403 차단)
+5. **헬스체크 및 관측성 (`GET /healthz`, `/api/health`, `/metrics`)**: 외부 의존성 없는 `/healthz`(HTTP 200)와 Prometheus 메트릭(`/metrics`)을 제공합니다.
 
 ---
 
@@ -44,26 +47,47 @@ flowchart LR
 
 ---
 
-## 4. 저장소 구조 (예정)
+## 4. 저장소 구조
 
 ```text
 .
 ├── .gitignore
-├── GEMINI.md             # AI 에이전트 상시 작업·보안 규칙
-├── PROJECT_SPEC.md       # 단일 진실 공급원 설계 명세서
-├── README.md             # 프로젝트 개요 및 검증 결과 요약
-├── ai-log.md             # AI 활용 및 오류 검증 기록
-├── THIRD_PARTY.md        # 오픈소스 라이선스 및 출처 명세
-├── app/                  # (Phase 1 예정) 백엔드 앱, 테스트, Dockerfile
-├── terraform/            # (Phase 3 예정) Solid Cloud IaC 코드
-├── deploy/               # (Phase 4~5 예정) Nginx, 모니터링, 백업 설정
-└── tests/                # (Phase 6 예정) k6 부하 테스트 및 시나리오 검증 스크립트
+├── GEMINI.md                  # AI 에이전트 상시 작업·보안 규칙
+├── PROJECT_SPEC.md            # 단일 진실 공급원 설계 명세서
+├── README.md                  # 프로젝트 개요 및 검증 결과 요약
+├── ai-log.md                  # AI 활용 및 오류 검증 기록
+├── THIRD_PARTY.md             # 오픈소스 라이선스 및 출처 명세
+├── app/
+│   ├── docker-compose.local.yml  # 로컬 통합 실행용 Compose (frontend + backend + redis)
+│   ├── backend/                  # Python 3.12 + Flask + Gunicorn REST API 서버
+│   │   ├── Dockerfile
+│   │   ├── requirements.txt
+│   │   ├── app.py / config.py / auth.py / models.py / storage.py / errors.py / extensions.py
+│   │   ├── services/             # 장부 집계·필터·CSV/PDF 생성 서비스
+│   │   └── routes/               # auth, groups, ledger, system 블루프린트
+│   └── frontend/                 # 순수 HTML/CSS/ES6 JS SPA + Nginx 리버스 프록시
+│       ├── Dockerfile
+│       ├── nginx-main.conf / nginx.conf
+│       └── public/
+├── evidence/                  # Trivy 취약점 스캔 등 검증 증빙 스크린샷
+├── terraform/                 # (Phase 3 예정) Solid Cloud IaC 코드
+├── deploy/                    # (Phase 4~5 예정) Nginx TLS, 모니터링, 백업 설정
+└── tests/                     # (Phase 6 예정) k6 부하 테스트 및 시나리오 검증 스크립트
 ```
 
 ---
 
 ## 5. 실행 및 재현 방법
-> **안내**: 로컬 컨테이너 실행 및 클라우드 인프라 배포·재현 절차는 **Phase 2(컨테이너/로컬 스택)** 및 **Phase 4(클라우드 배포/TLS)** 완료 후 업데이트될 예정입니다.
+
+### 1) 로컬 컨테이너 스택 실행 (Phase 1~2 완료)
+```bash
+docker compose -f app/docker-compose.local.yml up -d --build
+```
+- **웹 서비스 접속**: `http://localhost:8080`
+- **헬스체크 및 메트릭**: `http://localhost:8080/healthz`, `http://localhost:8080/metrics`
+- **종료**: `docker compose -f app/docker-compose.local.yml down`
+
+> **참고**: 클라우드 인프라(Solid Cloud) 배포 및 TLS 적용 절차는 **Phase 3~4** 완료 후 추가됩니다.
 
 ---
 

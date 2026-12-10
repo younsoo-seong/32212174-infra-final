@@ -1,0 +1,584 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>ClearLedger — 투명 공금 장부</title>
+  <link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+  <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
+
+  <!-- Auth View -->
+  <main id="auth-view" class="auth-shell hidden">
+    <section class="auth-card">
+      <div class="brand-block">
+        <div class="auth-brand-row">
+          <span class="brand-mark brand-mark-dark" aria-hidden="true">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M12 2L4 5v6.09c0 5.05 3.41 9.76 8 10.91 4.59-1.15 8-5.86 8-10.91V5l-8-3z"/>
+              <path d="M9 12l2 2 4-4"/>
+            </svg>
+          </span>
+          <span class="brand-kicker">TRUSTED LEDGER PLATFORM</span>
+        </div>
+        <h1>ClearLedger</h1>
+        <p class="subtitle">소규모 모임·단체를 위한 투명 공금 장부 및 영수증 증빙 플랫폼</p>
+      </div>
+
+      <div class="auth-tabs" role="tablist">
+        <button type="button" id="tab-login" class="auth-tab active">로그인</button>
+        <button type="button" id="tab-register" class="auth-tab">회원가입</button>
+      </div>
+
+      <form id="login-form" class="stack-form">
+        <label>아이디 (username)
+          <input type="text" id="login-username" autocomplete="username" required placeholder="영문/숫자 3~32자">
+        </label>
+        <label>비밀번호
+          <input type="password" id="login-password" autocomplete="current-password" required placeholder="비밀번호 입력">
+        </label>
+        <button type="submit" id="login-submit-btn" class="btn btn-primary">로그인</button>
+      </form>
+
+      <form id="register-form" class="stack-form hidden">
+        <label>아이디 (username)
+          <input type="text" id="reg-username" autocomplete="username" required placeholder="영문/숫자/_,.,- 3~32자">
+        </label>
+        <label>이름
+          <input type="text" id="reg-name" autocomplete="name" required placeholder="예: 홍길동">
+        </label>
+        <label>비밀번호
+          <input type="password" id="reg-password" autocomplete="new-password" minlength="6" required placeholder="6자 이상 입력">
+        </label>
+        <label>비밀번호 확인
+          <input type="password" id="reg-password-confirm" autocomplete="new-password" minlength="6" required placeholder="비밀번호 재입력">
+          <span id="reg-pw-hint" class="pw-hint hidden"></span>
+        </label>
+        <button type="submit" id="register-submit-btn" class="btn btn-primary">회원가입 후 시작</button>
+      </form>
+
+      <p id="auth-error" class="form-error hidden"></p>
+    </section>
+  </main>
+
+  <!-- App View -->
+  <div id="app-view" class="app-shell hidden">
+    <header class="topbar">
+      <div class="topbar-left">
+        <div class="brand-inline">
+          <span class="brand-mark" aria-hidden="true">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M12 2L4 5v6.09c0 5.05 3.41 9.76 8 10.91 4.59-1.15 8-5.86 8-10.91V5l-8-3z"/>
+              <path d="M9 12l2 2 4-4"/>
+            </svg>
+          </span>
+          <strong>ClearLedger</strong>
+        </div>
+      </div>
+      <div class="topbar-right">
+        <button type="button" id="open-create-group" class="btn btn-topbar btn-sm">+ 새 모임</button>
+        <button type="button" id="open-account-btn" class="user-pill user-pill-btn" title="내 정보, 소속 모임 및 비밀번호 관리"></button>
+        <button type="button" id="logout-btn" class="btn btn-topbar-ghost btn-sm">로그아웃</button>
+      </div>
+    </header>
+
+    <!-- Empty Group Onboarding -->
+    <section id="empty-groups-state" class="card empty-card hidden">
+      <div class="empty-svg-wrap" aria-hidden="true">
+        <svg width="36" height="36" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/>
+          <path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/>
+        </svg>
+      </div>
+      <h2>아직 소속된 모임이 없습니다</h2>
+      <p>상단의 <strong>+ 새 모임</strong> 버튼으로 첫 모임을 생성하거나, 회장·부회장에게 내 아이디로 초대를 요청하세요.</p>
+      <button type="button" id="empty-create-group-btn" class="btn btn-primary">첫 모임 만들기</button>
+    </section>
+
+    <!-- Active Group Workspace -->
+    <main id="workspace" class="hidden">
+      <!-- Integrated Group Header + Switcher + Tabs Card -->
+      <section class="group-header-card card">
+        <div id="workspace-loading" class="loading-bar hidden" aria-hidden="true"></div>
+
+        <div class="group-header-top">
+          <div class="group-heading-block">
+            <div class="group-title-row">
+              <h2 id="active-group-name"></h2>
+              <div class="group-switcher-wrap">
+                <button
+                  type="button"
+                  id="group-switcher-btn"
+                  class="icon-switcher-btn hidden"
+                  title="다른 모임으로 전환"
+                  aria-label="다른 모임으로 전환"
+                  aria-expanded="false"
+                >
+                  <span>전환</span>
+                  <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <polyline points="6 9 12 15 18 9"/>
+                  </svg>
+                </button>
+                <div id="group-switcher-menu" class="switcher-popover hidden" role="menu" aria-label="소속 모임 목록"></div>
+              </div>
+              <span id="active-role-badge" class="role-badge"></span>
+            </div>
+            <p id="active-group-desc" class="muted"></p>
+          </div>
+
+          <div class="header-actions">
+            <button type="button" id="refresh-btn" class="btn btn-secondary btn-sm">새로고침</button>
+            <button type="button" id="export-csv-btn" class="btn btn-secondary btn-sm" title="현재 필터 조건 전체를 CSV로 내보냅니다">CSV</button>
+            <button type="button" id="export-pdf-btn" class="btn btn-secondary btn-sm" title="현재 필터 조건 결산 보고서를 PDF로 저장합니다">PDF 저장</button>
+            <button type="button" id="open-edit-group-btn" class="btn btn-secondary btn-sm hidden">모임 설정</button>
+            <button type="button" id="leave-group-btn" class="btn btn-danger btn-sm hidden">모임 나가기</button>
+          </div>
+        </div>
+
+        <nav class="nav-tabs integrated-tabs" aria-label="모임 기능 탭">
+          <button type="button" class="nav-tab active" data-tab="ledger">공금 장부</button>
+          <button type="button" class="nav-tab" data-tab="members">모임원 · 권한</button>
+          <button type="button" id="nav-tab-audit" class="nav-tab hidden" data-tab="audit">감사 로그</button>
+        </nav>
+      </section>
+
+      <!-- Tab: Ledger -->
+      <section id="tab-ledger" class="tab-panel">
+        <!-- Hero Balance + Income/Expense Grid -->
+        <section class="card hero-balance-card">
+          <div class="hero-balance-top">
+            <div>
+              <span class="hero-label">현재 공금 잔액</span>
+              <strong id="stat-balance" class="hero-value">0원</strong>
+            </div>
+            <div class="hero-actions">
+              <button type="button" id="latest-proof-btn" class="btn btn-accent btn-sm hidden">
+                최신 통장 잔액 인증 보기
+              </button>
+              <button type="button" id="toggle-tx-form-btn" class="btn btn-primary btn-sm hidden">
+                + 내역 등록
+              </button>
+            </div>
+          </div>
+          <div class="sub-stats-grid">
+            <div class="sub-stat-box">
+              <span class="stat-label">누적 총 수입</span>
+              <strong id="stat-income" class="stat-value text-income">+0원</strong>
+            </div>
+            <div class="sub-stat-box">
+              <span class="stat-label">누적 총 지출</span>
+              <strong id="stat-expense" class="stat-value text-expense">-0원</strong>
+            </div>
+          </div>
+          <div class="ratio-wrap">
+            <div class="ratio-header">
+              <span class="muted">수입 대비 지출 집행률</span>
+              <strong id="ratio-label">0%</strong>
+            </div>
+            <div class="ratio-track" aria-label="수입 대비 지출 비율">
+              <div id="ratio-fill" class="ratio-fill" style="width: 0%;"></div>
+            </div>
+          </div>
+          <div id="category-summary-wrap" class="category-summary hidden"></div>
+        </section>
+
+        <!-- Toggleable Writer Form (OWNER / VICE_OWNER / TREASURER) -->
+        <section id="tx-editor-card" class="card hidden">
+          <div class="card-header">
+            <h3 id="tx-form-title">입출금 내역 등록</h3>
+            <button type="button" id="tx-close-form" class="btn btn-ghost btn-sm">닫기</button>
+          </div>
+          <form id="tx-form" class="grid-form">
+            <input type="hidden" id="tx-edit-id" value="">
+            <label>유형
+              <select id="tx-type">
+                <option value="income">수입 (income)</option>
+                <option value="expense">지출 (expense)</option>
+              </select>
+            </label>
+            <label>카테고리
+              <select id="tx-category">
+                <option value="MEMBERSHIP_FEE">회비</option>
+                <option value="FOOD_SNACK">식비/다과</option>
+                <option value="VENUE_RENTAL">대관/장소</option>
+                <option value="SUPPLIES">비품/인쇄</option>
+                <option value="EVENT">행사/활동</option>
+                <option value="OTHER">기타</option>
+              </select>
+            </label>
+            <label>거래 날짜
+              <input type="date" id="tx-occurred-at" required>
+            </label>
+            <label>금액 (원)
+              <input type="number" id="tx-amount" min="1" required placeholder="예: 30000">
+              <span id="tx-amount-preview" class="amount-preview hidden"></span>
+            </label>
+            <label class="span-2">제목 (필수)
+              <input type="text" id="tx-title" maxlength="120" required placeholder="예: 12월 정기 스터디 다과 구매">
+            </label>
+            <label class="span-2">상세 메모 (선택)
+              <input type="text" id="tx-description" maxlength="500" placeholder="예: 참석 인원 18명 음료 및 간식 영수증 첨부">
+            </label>
+
+            <!-- Custom Styled File Upload: Receipt -->
+            <div class="file-field">
+              <span class="field-title">영수증 사진 (선택 · 5MB 이하)</span>
+              <input type="file" id="tx-receipt" class="sr-only" accept=".png,.jpg,.jpeg,.webp,.pdf">
+              <div id="receipt-dropzone" class="file-dropzone" tabindex="0" role="button" aria-label="영수증 파일 선택">
+                <div id="receipt-empty-prompt" class="dropzone-prompt">
+                  <span class="dropzone-svg" aria-hidden="true">
+                    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                      <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/>
+                      <polyline points="14 2 14 8 20 8"/>
+                      <line x1="8" y1="13" x2="16" y2="13"/>
+                      <line x1="8" y1="17" x2="13" y2="17"/>
+                    </svg>
+                  </span>
+                  <span>클릭하거나 파일을 끌어다 놓으세요<small>PNG, JPG, WEBP, PDF</small></span>
+                </div>
+                <div id="receipt-selected-pill" class="dropzone-selected hidden">
+                  <span id="tx-receipt-info" class="file-name-text"></span>
+                  <button type="button" id="clear-receipt-btn" class="file-clear-btn" aria-label="영수증 첨부 취소">×</button>
+                </div>
+              </div>
+              <label id="tx-remove-receipt-wrap" class="checkbox-inline hidden">
+                <input type="checkbox" id="tx-remove-receipt"> 기존 저장된 영수증 삭제
+              </label>
+            </div>
+
+            <!-- Custom Styled File Upload: Balance Proof -->
+            <div class="file-field">
+              <span class="field-title">잔액 인증 사진 (선택 · 5MB 이하)</span>
+              <input type="file" id="tx-balance-proof" class="sr-only" accept=".png,.jpg,.jpeg,.webp,.pdf">
+              <div id="proof-dropzone" class="file-dropzone" tabindex="0" role="button" aria-label="잔액 인증 사진 선택">
+                <div id="proof-empty-prompt" class="dropzone-prompt">
+                  <span class="dropzone-svg" aria-hidden="true">
+                    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                      <rect x="3" y="5" width="18" height="14" rx="2"/>
+                      <line x1="3" y1="10" x2="21" y2="10"/>
+                    </svg>
+                  </span>
+                  <span>통장 잔액 캡처 선택 또는 드래그<small>PNG, JPG, WEBP, PDF</small></span>
+                </div>
+                <div id="proof-selected-pill" class="dropzone-selected hidden">
+                  <span id="tx-proof-info" class="file-name-text"></span>
+                  <button type="button" id="clear-proof-btn" class="file-clear-btn" aria-label="잔액 사진 첨부 취소">×</button>
+                </div>
+              </div>
+              <label id="tx-remove-proof-wrap" class="checkbox-inline hidden">
+                <input type="checkbox" id="tx-remove-proof"> 기존 저장된 잔액 사진 삭제
+              </label>
+            </div>
+
+            <div class="form-actions span-2">
+              <button type="button" id="tx-cancel-edit" class="btn btn-secondary">취소</button>
+              <button type="submit" id="tx-submit-btn" class="btn btn-primary">내역 등록</button>
+            </div>
+          </form>
+        </section>
+
+        <!-- Filter & Table -->
+        <section class="card ledger-list-card">
+          <div class="card-header">
+            <h3>입출금 내역</h3>
+            <span id="tx-count" class="count-badge">총 0건</span>
+          </div>
+
+          <div class="toolbar-panel ledger-filter-bar">
+            <div class="filter-select-row">
+              <select id="filter-tx-type" aria-label="거래 유형 필터">
+                <option value="">전체 유형</option>
+                <option value="income">수입만</option>
+                <option value="expense">지출만</option>
+              </select>
+              <select id="filter-category" aria-label="카테고리 필터">
+                <option value="">전체 카테고리</option>
+                <option value="MEMBERSHIP_FEE">회비</option>
+                <option value="FOOD_SNACK">식비/다과</option>
+                <option value="VENUE_RENTAL">대관/장소</option>
+                <option value="SUPPLIES">비품/인쇄</option>
+                <option value="EVENT">행사/활동</option>
+                <option value="OTHER">기타</option>
+              </select>
+              <input type="month" id="filter-month" aria-label="월별 필터">
+            </div>
+            <div class="filter-search-row">
+              <input type="text" id="filter-keyword" placeholder="제목·메모·작성자 검색">
+              <button type="button" id="filter-reset-btn" class="btn btn-ghost btn-sm">초기화</button>
+            </div>
+          </div>
+
+          <div id="period-summary-bar" class="period-summary hidden">
+            <span>필터 조건 합계:</span>
+            <strong id="period-income" class="text-income"></strong>
+            <strong id="period-expense" class="text-expense"></strong>
+            <strong id="period-net"></strong>
+          </div>
+
+          <div class="table-wrap">
+            <table class="responsive-table">
+              <thead>
+                <tr>
+                  <th>거래일</th>
+                  <th>분류</th>
+                  <th>제목 · 내용</th>
+                  <th class="num-col">금액</th>
+                  <th>증빙 자료</th>
+                  <th>작성자</th>
+                  <th id="tx-actions-col" class="hidden">관리</th>
+                </tr>
+              </thead>
+              <tbody id="tx-tbody"></tbody>
+            </table>
+          </div>
+
+          <div id="tx-pagination" class="pagination hidden">
+            <button type="button" id="tx-prev-page" class="btn btn-secondary btn-sm">이전</button>
+            <span id="tx-page-info" class="muted"></span>
+            <button type="button" id="tx-next-page" class="btn btn-secondary btn-sm">다음</button>
+          </div>
+        </section>
+      </section>
+
+      <!-- Tab: Members & RBAC -->
+      <section id="tab-members" class="tab-panel hidden">
+        <!-- Owner / Vice Owner Invite Panel -->
+        <section id="owner-invite-card" class="card hidden">
+          <div class="card-header">
+            <h3 id="invite-panel-title">모임원 초대</h3>
+          </div>
+          <div class="toolbar-panel">
+            <div class="search-row">
+              <input type="text" id="user-search-input" placeholder="회원 아이디 또는 이름으로 검색 (입력 시 자동 검색)">
+              <button type="button" id="user-search-btn" class="btn btn-secondary">검색</button>
+            </div>
+            <div id="user-search-results" class="chip-list"></div>
+
+            <form id="invite-form" class="inline-form">
+              <input type="text" id="invite-username" required placeholder="초대할 아이디(username)">
+              <select id="invite-role">
+                <option value="MEMBER">모임원 (MEMBER)</option>
+                <option value="TREASURER">총무 (TREASURER)</option>
+                <option value="AUDITOR">감사 (AUDITOR)</option>
+                <option value="VICE_OWNER">부회장 (VICE_OWNER)</option>
+              </select>
+              <button type="submit" id="invite-submit-btn" class="btn btn-primary">초대하기</button>
+            </form>
+          </div>
+        </section>
+
+        <section class="card">
+          <div class="card-header">
+            <h3>모임원 목록 및 역할</h3>
+            <span id="member-count" class="count-badge">총 0명</span>
+          </div>
+          <div class="table-wrap">
+            <table class="responsive-table">
+              <thead>
+                <tr>
+                  <th>이름</th>
+                  <th>아이디</th>
+                  <th>역할</th>
+                  <th>가입일</th>
+                  <th id="member-actions-col" class="hidden">권한 관리</th>
+                </tr>
+              </thead>
+              <tbody id="members-tbody"></tbody>
+            </table>
+          </div>
+        </section>
+      </section>
+
+      <!-- Tab: Audit Logs (OWNER / VICE_OWNER / AUDITOR Only) -->
+      <section id="tab-audit" class="tab-panel hidden">
+        <section class="card ledger-list-card">
+          <div class="card-header">
+            <h3>회계 · 권한 감사 로그 (회장·부회장·감사 전용)</h3>
+            <div class="header-actions">
+              <span id="audit-count" class="count-badge">총 0건</span>
+              <button type="button" id="export-audit-csv-btn" class="btn btn-secondary btn-sm">감사 로그 CSV</button>
+            </div>
+          </div>
+
+          <div class="toolbar-panel audit-filter-panel">
+            <div class="audit-filter-row">
+              <select id="audit-filter-action" multiple data-placeholder="전체 작업 유형 (다중 선택)" aria-label="감사 작업 유형 다중 필터">
+                <option value="CREATE_TRANSACTION">내역 등록</option>
+                <option value="UPDATE_TRANSACTION">내역 수정</option>
+                <option value="DELETE_TRANSACTION">내역 삭제</option>
+                <option value="CREATE_GROUP">모임 생성</option>
+                <option value="UPDATE_GROUP">모임 수정</option>
+                <option value="INVITE_MEMBER">모임원 초대</option>
+                <option value="UPDATE_ROLE">권한 변경</option>
+                <option value="TRANSFER_OWNER">회장 위임</option>
+                <option value="LEAVE_GROUP">모임 탈퇴</option>
+                <option value="REMOVE_MEMBER">모임원 내보내기</option>
+              </select>
+              <input type="text" id="audit-filter-keyword" placeholder="수행자 또는 상세 변경 내역 검색">
+              <button type="button" id="audit-filter-reset" class="btn btn-ghost btn-sm">초기화</button>
+            </div>
+
+            <div class="audit-date-grid">
+              <div class="date-range-box">
+                <span class="range-label">입력 기간 (장부 거래일)</span>
+                <div class="range-inputs">
+                  <input type="date" id="audit-occurred-from" aria-label="입력 기간 시작일">
+                  <span>~</span>
+                  <input type="date" id="audit-occurred-to" aria-label="입력 기간 종료일">
+                </div>
+              </div>
+              <div class="date-range-box">
+                <span class="range-label">등록 기간 (시스템 기록일)</span>
+                <div class="range-inputs">
+                  <input type="date" id="audit-created-from" aria-label="등록 기간 시작일">
+                  <span>~</span>
+                  <input type="date" id="audit-created-to" aria-label="등록 기간 종료일">
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div class="table-wrap">
+            <table class="responsive-table">
+              <thead>
+                <tr>
+                  <th>ID</th>
+                  <th>작업</th>
+                  <th>수행자</th>
+                  <th>입력일(거래일)</th>
+                  <th class="num-col">금액</th>
+                  <th>상세 변경 내역</th>
+                  <th>등록일시</th>
+                </tr>
+              </thead>
+              <tbody id="audit-tbody"></tbody>
+            </table>
+          </div>
+
+          <div id="audit-pagination" class="pagination hidden">
+            <button type="button" id="audit-prev-page" class="btn btn-secondary btn-sm">이전</button>
+            <span id="audit-page-info" class="muted"></span>
+            <button type="button" id="audit-next-page" class="btn btn-secondary btn-sm">다음</button>
+          </div>
+        </section>
+      </section>
+    </main>
+  </div>
+
+  <!-- Group Create/Edit Modal -->
+  <div id="group-modal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="group-modal-title">
+    <div class="modal-backdrop" data-close-modal="group-modal"></div>
+    <div class="modal-dialog card modal-sm">
+      <div class="modal-header">
+        <h3 id="group-modal-title">새 모임 만들기</h3>
+        <button type="button" class="btn btn-ghost btn-sm" data-close-modal="group-modal">닫기</button>
+      </div>
+      <form id="group-modal-form" class="stack-form modal-body">
+        <input type="hidden" id="group-modal-mode" value="create">
+        <label>모임 이름
+          <input type="text" id="group-modal-name" maxlength="80" required placeholder="예: 컴퓨터학회 총무단">
+        </label>
+        <label>모임 설명
+          <input type="text" id="group-modal-desc" maxlength="300" placeholder="예: 2026학년도 회비 및 행사 공금 장부">
+        </label>
+        <div class="modal-actions-split">
+          <button type="button" id="delete-group-btn" class="btn btn-danger hidden">모임 삭제</button>
+          <button type="submit" id="group-modal-submit" class="btn btn-primary">생성하기</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Account Settings Modal -->
+  <div id="account-modal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="account-modal-title">
+    <div class="modal-backdrop" data-close-modal="account-modal"></div>
+    <div class="modal-dialog card modal-sm">
+      <div class="modal-header">
+        <h3 id="account-modal-title">내 정보 및 소속 모임</h3>
+        <button type="button" class="btn btn-ghost btn-sm" data-close-modal="account-modal">닫기</button>
+      </div>
+      <div class="modal-body">
+        <div class="account-groups-section">
+          <span class="field-title">내 소속 모임 요약</span>
+          <div id="account-groups-list" class="account-groups-list"></div>
+        </div>
+        <hr class="divider">
+        <form id="profile-form" class="stack-form">
+          <label>이름 변경
+            <input type="text" id="profile-name-input" maxlength="64" required>
+          </label>
+          <button type="submit" id="profile-save-btn" class="btn btn-secondary">이름 저장</button>
+        </form>
+        <hr class="divider">
+        <form id="password-form" class="stack-form">
+          <label>현재 비밀번호
+            <input type="password" id="current-password-input" autocomplete="current-password" required>
+          </label>
+          <label>새 비밀번호 (6자 이상)
+            <input type="password" id="new-password-input" autocomplete="new-password" minlength="6" required>
+          </label>
+          <label>새 비밀번호 확인
+            <input type="password" id="new-password-confirm" autocomplete="new-password" minlength="6" required>
+            <span id="change-pw-hint" class="pw-hint hidden"></span>
+          </label>
+          <button type="submit" id="password-save-btn" class="btn btn-primary">비밀번호 변경</button>
+        </form>
+      </div>
+    </div>
+  </div>
+
+  <!-- Transaction Detail Modal -->
+  <div id="tx-detail-modal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="tx-detail-title">
+    <div class="modal-backdrop" data-close-modal="tx-detail-modal"></div>
+    <div class="modal-dialog card modal-md">
+      <div class="modal-header">
+        <h3 id="tx-detail-title">입출금 내역 상세</h3>
+        <button type="button" class="btn btn-ghost btn-sm" data-close-modal="tx-detail-modal">닫기</button>
+      </div>
+      <div id="tx-detail-body" class="modal-body detail-grid"></div>
+    </div>
+  </div>
+
+  <!-- Attachment Preview Modal (Receipt & Balance Proof) -->
+  <div id="receipt-modal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="receipt-modal-title">
+    <div class="modal-backdrop" data-close-modal="receipt-modal"></div>
+    <div class="modal-dialog card">
+      <div class="modal-header">
+        <h3 id="receipt-modal-title">증빙 자료 미리보기</h3>
+        <div class="row-actions">
+          <button type="button" id="receipt-zoom-btn" class="btn btn-secondary btn-sm hidden">원본 크기</button>
+          <button type="button" class="btn btn-ghost btn-sm" data-close-modal="receipt-modal">닫기</button>
+        </div>
+      </div>
+      <div id="receipt-preview-body" class="receipt-preview"></div>
+      <div class="modal-footer-split">
+        <div class="hash-box">
+          <span class="muted">SHA-256:</span>
+          <code id="receipt-sha256-text">-</code>
+          <button type="button" id="copy-sha256-btn" class="btn btn-ghost btn-sm">복사</button>
+        </div>
+        <a id="receipt-download-link" class="btn btn-secondary btn-sm" download>원본 다운로드</a>
+      </div>
+    </div>
+  </div>
+
+  <!-- Confirm Modal -->
+  <div id="confirm-modal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="confirm-modal-title">
+    <div class="modal-backdrop" id="confirm-backdrop"></div>
+    <div class="modal-dialog card modal-sm">
+      <div class="modal-header">
+        <h3 id="confirm-modal-title">확인</h3>
+        <button type="button" id="confirm-close-x" class="btn btn-ghost btn-sm">닫기</button>
+      </div>
+      <p id="confirm-modal-message" class="confirm-msg"></p>
+      <div class="modal-footer">
+        <button type="button" id="confirm-cancel-btn" class="btn btn-secondary btn-sm">취소</button>
+        <button type="button" id="confirm-ok-btn" class="btn btn-danger btn-sm">확인</button>
+      </div>
+    </div>
+  </div>
+
+  <script type="module" src="/js/main.js"></script>
+</body>
+</html>

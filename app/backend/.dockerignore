@@ -1,0 +1,11 @@
+.git
+.env
+.env.*
+*.pem
+*.key
+__pycache__/
+*.pyc
+.venv/
+uploads/*
+*.db
+*.tar
