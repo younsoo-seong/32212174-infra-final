@@ -1,0 +1,79 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+export DEBIAN_FRONTEND=noninteractive
+
+# 1. Inject administrator SSH public key (Solid Cloud template has no keypair param)
+for ssh_user in ubuntu root; do
+  if id "$${ssh_user}" >/dev/null 2>&1; then
+    home_dir=$(getent passwd "$${ssh_user}" | cut -d: -f6)
+    install -d -m 0700 -o "$${ssh_user}" -g "$${ssh_user}" "$${home_dir}/.ssh"
+    touch "$${home_dir}/.ssh/authorized_keys"
+    if ! grep -Fqx '${ssh_public_key}' "$${home_dir}/.ssh/authorized_keys"; then
+      printf '%s\n' '${ssh_public_key}' >> "$${home_dir}/.ssh/authorized_keys"
+    fi
+    chmod 0600 "$${home_dir}/.ssh/authorized_keys"
+    chown "$${ssh_user}:$${ssh_user}" "$${home_dir}/.ssh/authorized_keys"
+  fi
+done
+
+# 2. Base OS security updates & prerequisite packages
+apt-get update -y
+apt-get upgrade -y
+apt-get install -y --no-install-recommends \
+  ca-certificates \
+  curl \
+  gnupg \
+  lsb-release \
+  ufw
+
+# 3. Prepare Docker Engine & Docker Compose plugin repository
+install -m 0755 -d /etc/apt/keyrings
+if [ ! -f /etc/apt/keyrings/docker.asc ]; then
+  curl -fsSL https://download.docker.com/linux/ubuntu/gpg -o /etc/apt/keyrings/docker.asc
+  chmod a+r /etc/apt/keyrings/docker.asc
+fi
+
+. /etc/os-release
+echo \
+  "deb [arch=$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/docker.asc] https://download.docker.com/linux/ubuntu \
+  $${VERSION_CODENAME} stable" > /etc/apt/sources.list.d/docker.list
+
+apt-get update -y
+apt-get install -y --no-install-recommends \
+  docker-ce \
+  docker-ce-cli \
+  containerd.io \
+  docker-buildx-plugin \
+  docker-compose-plugin
+
+systemctl enable --now docker
+
+# 4. Host-level defense-in-depth firewall (UFW) per ClearLedger tier (${tier})
+ufw --force reset
+ufw default deny incoming
+ufw default allow outgoing
+
+%{ if tier == "edge" ~}
+ufw allow 80/tcp
+ufw allow 443/tcp
+ufw allow from ${admin_cidr} to any port 22 proto tcp
+%{ endif ~}
+
+%{ if tier == "web" ~}
+ufw allow from ${network_cidr} to any port 80 proto tcp
+ufw allow from ${network_cidr} to any port 8000 proto tcp
+ufw allow from ${network_cidr} to any port 9100 proto tcp
+ufw allow from ${network_cidr} to any port 22 proto tcp
+%{ endif ~}
+
+%{ if tier == "data" ~}
+for port in 3306 6379 9000 9090 3000 9100 22; do
+  ufw allow from ${network_cidr} to any port "$${port}" proto tcp
+done
+ufw allow from ${admin_cidr} to any port 3000 proto tcp
+ufw allow from ${admin_cidr} to any port 9090 proto tcp
+%{ endif ~}
+
+ufw --force enable
+hostnamectl set-hostname "${node_name}"

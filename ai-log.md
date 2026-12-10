@@ -24,7 +24,7 @@
 | Phase 0 | 초기 보안 방어선(`.gitignore`) 및 프로젝트 지침·명세 문서 6종 세팅 | Gemini App, Antigravity | `.gitignore`, `GEMINI.md`, `PROJECT_SPEC.md`, `README.md`, `ai-log.md`, `THIRD_PARTY.md` | 브랜치(`chore/init-setup`) 확인, `git diff` 및 민감 정보 미포함 여부·명세 항목 대조 검토 | 완료 |
 | Phase 1 | ClearLedger 백엔드·프론트엔드 분리 풀스택 구현 (Stateless JWT, 모임 관리, 5단계 RBAC, 장부·증빙·PDF/CSV, 감사 로그, Redis 캐싱) | Gemini App, Antigravity | `app/backend/`(Flask+PyJWT+SQLAlchemy+Redis+fpdf2+Prometheus), `app/frontend/`(순수 HTML/CSS/ES6 JS SPA+Nginx), `PROJECT_SPEC.md`, `THIRD_PARTY.md` | `py_compile`, `node --check`, E2E API·RBAC·캐시·증빙·PDF·다중필터 자동 검증 | 완료 |
 | Phase 2 | 멀티스테이지 비루트(`USER 10001`, `/home/appuser`) 컨테이너화 및 로컬 스택 구성 | Gemini App, Antigravity | `app/backend/Dockerfile`, `app/frontend/Dockerfile`, `app/docker-compose.local.yml`, `evidence/01-trivy-*.png` | `docker build`, Trivy 이미지 스캔(`HIGH`/`CRITICAL` 0건), `/healthz`·`/nginx-health`·비루트 UID 확인 | 완료 |
-| Phase 3 | *(작성 예정)* | | | | |
+| Phase 3 | Solid Cloud Shared Network 기반 IaC(`terraform/`) 구성 및 규모 가정 상향(동접 1,000명·통합 데이터/관측 노드 I/O·메모리 여유 확보)에 따른 컴퓨트 오퍼링 상향(`5 vCPU / 10 GiB` → `20 vCPU / 40 GiB`: Large 3대 + XLarge 1대) 및 Rego 정책 동기화 | Gemini App, Antigravity | `terraform/`(`provider.tf`, `variables.tf`, `data.tf`, `main.tf`, `outputs.tf`, `modules/*`, `policies/*.rego`), `PROJECT_SPEC.md`, `README.md` | `terraform validate`, `terraform fmt -check`, `trivy config`(Rego 커스텀 정책 포함) 0건 통과 | 완료(적용 전) |
 | Phase 4 | *(작성 예정)* | | | | |
 | Phase 5 | *(작성 예정)* | | | | |
 | Phase 6 | *(작성 예정)* | | | | |
