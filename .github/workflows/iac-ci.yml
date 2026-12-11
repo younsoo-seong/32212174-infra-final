@@ -1,0 +1,66 @@
+name: ClearLedger IaC DevSecOps CI
+
+on:
+  push:
+    branches:
+      - main
+      - "ci/**"
+      - "infra/**"
+      - "feat/**"
+  pull_request:
+    branches:
+      - main
+
+permissions:
+  contents: read
+
+jobs:
+  iac-devsecops:
+    name: Terraform Validate, Trivy PaC & Gitleaks
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository (SHA-256 compatible)
+        run: |
+          git clone --branch "${{ github.ref_name }}" "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${{ github.repository }}.git" .
+          git checkout "${{ github.sha }}"
+
+
+
+      - name: Setup Terraform
+        uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: "1.9.8"
+          terraform_wrapper: false
+
+      - name: Terraform Format Check
+        working-directory: ./terraform
+        run: terraform fmt -check -recursive
+
+      - name: Terraform Init (Backend Disabled)
+        working-directory: ./terraform
+        run: terraform init -backend=false
+
+      - name: Terraform Validate
+        working-directory: ./terraform
+        run: terraform validate
+
+      - name: Trivy IaC & Policy as Code (Rego) Scan
+        run: |
+          docker run --rm -v "${{ github.workspace }}:/work:ro" \
+            aquasec/trivy:0.76.1 config /work/terraform \
+            --config-check /work/terraform/policies \
+            --severity HIGH,CRITICAL \
+            --exit-code 1 \
+            --format table
+
+
+      - name: Gitleaks Secret Scan
+        run: |
+          docker run --rm -v "${{ github.workspace }}:/work:ro" \
+            zricethezav/gitleaks:v8.21.2 detect \
+            --source="/work" \
+            --verbose \
+            --redact \
+            --exit-code 1
+
