@@ -40,7 +40,6 @@ variable "ssh_public_key" {
 variable "admin_cidr" {
   type        = string
   description = "Administrator VPN/management single IP CIDR (/32 only, required without default)"
-  default     = "0.0.0.0/0"
 
   validation {
     condition     = can(regex("^([0-9]{1,3}\\.){3}[0-9]{1,3}/32$", var.admin_cidr)) && var.admin_cidr != "0.0.0.0/32"
