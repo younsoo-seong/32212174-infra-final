@@ -22,7 +22,7 @@ jobs:
     steps:
       - name: Checkout repository (SHA-256 compatible)
         run: |
-          git clone --branch "${{ github.ref_name }}" "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${{ github.repository }}.git" .
+          git clone --branch "${{ github.head_ref || github.ref_name }}" "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${{ github.repository }}.git" .
           git checkout "${{ github.sha }}"
 
 
