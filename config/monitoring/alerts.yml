@@ -1,0 +1,30 @@
+# config/monitoring/alerts.yml
+groups:
+  - name: clearledger_availability_and_latency
+    rules:
+      - alert: InstanceDown
+        expr: up == 0
+        for: 30s
+        labels:
+          severity: critical
+        annotations:
+          summary: "ClearLedger target down ({{ $labels.instance }})"
+          description: "{{ $labels.job }} instance {{ $labels.instance }} has been unreachable for 30s."
+
+      - alert: HighHttpErrorRate
+        expr: sum(rate(http_requests_total{status=~"5.."}[1m])) / sum(rate(http_requests_total[1m])) > 0.05
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: "HTTP 5xx error rate exceeds 5%"
+          description: "5xx error ratio is above 5% over the last 1 minute."
+
+      - alert: HighApiLatencyP95
+        expr: histogram_quantile(0.95, sum(rate(http_request_duration_seconds_bucket[2m])) by (le)) > 0.5
+        for: 1m
+        labels:
+          severity: warning
+        annotations:
+          summary: "API p95 latency exceeds 500ms"
+          description: "95th percentile request latency is over 0.5s."
