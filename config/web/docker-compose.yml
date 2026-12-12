@@ -1,0 +1,36 @@
+services:
+  backend:
+    image: younsooseong/clearledger-api:1.0.0
+    container_name: clearledger-backend
+    restart: unless-stopped
+    environment:
+      NODE_NAME: ${NODE_NAME}
+      DATABASE_URL: mysql+pymysql://clearledger:StrongAppPass2026!@10.0.12.41:3306/clearledger
+      REDIS_URL: redis://:StrongRedisPass2026!@10.0.12.41:6379/0
+      S3_ENDPOINT: http://10.0.12.41:8333
+      S3_BUCKET: clearledger
+      S3_ACCESS_KEY: clearledger_access
+      S3_SECRET_KEY: StrongS3SecretKey2026!
+      JWT_SECRET: ClearLedgerProdJwtSecretKey2026!
+    ports:
+      - "8000:8000"
+
+  frontend:
+    image: younsooseong/clearledger-web:1.0.0
+    container_name: clearledger-frontend
+    restart: unless-stopped
+    depends_on:
+      - backend
+    ports:
+      - "8090:8080"
+
+  node-exporter:
+    image: prom/node-exporter:v1.8.2
+    container_name: node-exporter
+    restart: unless-stopped
+    network_mode: host
+    pid: host
+    volumes:
+      - /:/host:ro,rslave
+    command:
+      - '--path.rootfs=/host'

@@ -1,0 +1,303 @@
+---
+- name: Common Base Setup & Security Hardening
+  hosts: all
+  become: true
+  tasks:
+    - name: Wait for unattended-upgrades apt lock release (max 30s)
+      ansible.builtin.shell: |
+        timeout 30 bash -c "while fuser /var/lib/dpkg/lock-frontend >/dev/null 2>&1; do sleep 3; done" || true
+      changed_when: false
+
+    - name: Fix internal apt mirror hash mismatch by adding fallback archive if needed
+      ansible.builtin.shell: |
+        if grep -q "10.0.10.55" /etc/apt/sources.list /etc/apt/sources.list.d/* 2>/dev/null; then
+          sed -i 's|http://10.0.10.55/ubuntu|http://archive.ubuntu.com/ubuntu|g' /etc/apt/sources.list /etc/apt/sources.list.d/* 2>/dev/null || true
+        fi
+        apt-get clean
+        rm -rf /var/lib/apt/lists/*
+      changed_when: false
+
+    - name: Install prerequisite packages and Docker
+      ansible.builtin.apt:
+        name:
+          - docker.io
+          - docker-compose-v2
+          - ufw
+          - openssl
+        state: present
+        update_cache: true
+        lock_timeout: 300
+
+    - name: Ensure Docker service is running
+      ansible.builtin.service:
+        name: docker
+        state: started
+        enabled: true
+
+    - name: Copy hardening script
+      ansible.builtin.copy:
+        src: ../config/scripts/harden.sh
+        dest: /usr/local/bin/harden.sh
+        mode: "0750"
+
+    - name: Allow internal SSH and Node Exporter via UFW
+      community.general.ufw:
+        rule: allow
+        port: "{{ item }}"
+        proto: tcp
+        src: 10.0.0.0/8
+      loop:
+        - "22"
+        - "9100"
+
+    - name: Allow Docker bridge to scrape node-exporter
+      community.general.ufw:
+        rule: allow
+        port: "9100"
+        proto: tcp
+        src: 172.16.0.0/12
+
+    - name: Enable UFW firewall
+      community.general.ufw:
+        state: enabled
+        policy: deny
+
+    - name: Enforce SSH key-only authentication (highest priority 00-hardening.conf)
+      ansible.builtin.copy:
+        dest: /etc/ssh/sshd_config.d/00-hardening.conf
+        mode: "0644"
+        content: |
+          PermitRootLogin no
+          PasswordAuthentication no
+      notify: Reload SSH
+
+    - name: Remove lower-priority 99-hardening.conf if present
+      ansible.builtin.file:
+        path: /etc/ssh/sshd_config.d/99-hardening.conf
+        state: absent
+
+    - name: Run Node Exporter container
+      ansible.builtin.shell: |
+        docker ps --format '{{ '{{.Names}}' }}' | grep -q '^node-exporter$' || \
+        docker run -d --name node-exporter --restart unless-stopped --net=host --pid=host -v /:/host:ro,rslave prom/node-exporter:v1.8.2 --path.rootfs=/host
+      changed_when: false
+
+  handlers:
+    - name: Reload SSH
+      ansible.builtin.service:
+        name: ssh
+        state: reloaded
+
+- name: Configure Data & Monitoring Tier (data01)
+  hosts: data
+  become: true
+  tasks:
+    - name: Allow Data and Monitoring ports from internal network
+      community.general.ufw:
+        rule: allow
+        port: "{{ item }}"
+        proto: tcp
+        src: 10.0.0.0/8
+      loop:
+        - "3306"
+        - "6379"
+        - "9000"
+        - "9090"
+        - "3000"
+
+    - name: Ensure /opt/clearledger directory exists
+      ansible.builtin.file:
+        path: /opt/clearledger
+        state: directory
+        owner: ubuntu
+        group: ubuntu
+        mode: "0755"
+
+    - name: Copy data01 docker-compose.yml
+      ansible.builtin.copy:
+        src: ../config/data01/docker-compose.yml
+        dest: /opt/clearledger/docker-compose.yml
+        owner: ubuntu
+        group: ubuntu
+        mode: "0644"
+
+    - name: Copy backup, restore, and alert configs
+      ansible.builtin.copy:
+        src: "{{ item.src }}"
+        dest: "{{ item.dest }}"
+        owner: ubuntu
+        group: ubuntu
+        mode: "{{ item.mode }}"
+      loop:
+        - { src: "../config/scripts/backup.sh", dest: "/opt/clearledger/backup.sh", mode: "0750" }
+        - { src: "../config/scripts/restore.sh", dest: "/opt/clearledger/restore.sh", mode: "0750" }
+        - { src: "../config/monitoring/alerts.yml", dest: "/opt/clearledger/alerts.yml", mode: "0644" }
+
+    - name: Render dynamic prometheus.yml
+      ansible.builtin.template:
+        src: templates/prometheus.yml.j2
+        dest: /opt/clearledger/prometheus.yml
+        owner: ubuntu
+        group: ubuntu
+        mode: "0644"
+
+    - name: Create data01 .env file with chmod 600
+      ansible.builtin.copy:
+        dest: /opt/clearledger/.env
+        owner: ubuntu
+        group: ubuntu
+        mode: "0600"
+        content: |
+          DB_NAME=clearledger
+          DB_USER=clearledger
+          DB_PASSWORD=StrongAppPass2026!
+          DB_ROOT_PASSWORD=StrongRootPass2026!
+          REDIS_PASSWORD=StrongRedisPass2026!
+          MINIO_ROOT_USER=clearledger_access
+          MINIO_ROOT_PASSWORD=StrongS3SecretKey2026!
+          GRAFANA_ADMIN_USER=admin
+          GRAFANA_ADMIN_PASSWORD=StrongGrafanaPass2026!
+
+    - name: Start Data & Monitoring stack
+      ansible.builtin.command:
+        cmd: docker compose up -d
+        chdir: /opt/clearledger
+
+- name: Configure Web/App Tier (web01, web02)
+  hosts: web
+  become: true
+  tasks:
+    - name: Allow port 8090 from internal network
+      community.general.ufw:
+        rule: allow
+        port: "8090"
+        proto: tcp
+        src: 10.0.0.0/8
+
+    - name: Ensure /opt/clearledger directory exists
+      ansible.builtin.file:
+        path: /opt/clearledger
+        state: directory
+        owner: ubuntu
+        group: ubuntu
+        mode: "0755"
+
+    - name: Copy web docker-compose.yml
+      ansible.builtin.copy:
+        src: ../config/web/docker-compose.yml
+        dest: /opt/clearledger/docker-compose.yml
+        owner: ubuntu
+        group: ubuntu
+        mode: "0644"
+
+    - name: Replace hardcoded data01 IP and S3 port in web docker-compose.yml
+      ansible.builtin.shell: |
+        sed -i 's/10\.0\.12\.41/{{ hostvars[groups["data"][0]]["ansible_host"] }}/g' /opt/clearledger/docker-compose.yml
+        sed -i 's/:8333/:9000/g' /opt/clearledger/docker-compose.yml
+      changed_when: true
+
+    - name: Render .env with dynamic NODE_NAME and data01 IP
+      ansible.builtin.copy:
+        dest: /opt/clearledger/.env
+        owner: ubuntu
+        group: ubuntu
+        mode: "0600"
+        content: |
+          NODE_NAME={{ inventory_hostname }}
+          DB_HOST={{ hostvars[groups['data'][0]]['ansible_host'] }}
+          REDIS_HOST={{ hostvars[groups['data'][0]]['ansible_host'] }}
+          S3_ENDPOINT=http://{{ hostvars[groups['data'][0]]['ansible_host'] }}:9000
+
+    - name: Remove standalone node-exporter before compose up to avoid name conflict
+      ansible.builtin.shell: docker rm -f node-exporter || true
+      changed_when: false
+
+    - name: Start ClearLedger Web/App containers
+      ansible.builtin.command:
+        cmd: docker compose up -d
+        chdir: /opt/clearledger
+
+- name: Configure Load Balancer & TLS Termination (lb01)
+  hosts: lb
+  become: true
+  tasks:
+    - name: Install Nginx
+      ansible.builtin.apt:
+        name: nginx
+        state: present
+
+    - name: Allow HTTP/HTTPS on lb01
+      community.general.ufw:
+        rule: allow
+        port: "{{ item }}"
+        proto: tcp
+        src: 10.0.0.0/8
+      loop:
+        - "80"
+        - "443"
+
+    - name: Generate Self-Signed TLS Certificate
+      ansible.builtin.shell: |
+        mkdir -p /etc/nginx/ssl
+        if [ ! -f /etc/nginx/ssl/clearledger.crt ]; then
+          openssl req -x509 -nodes -days 365 -newkey rsa:2048 \
+            -keyout /etc/nginx/ssl/clearledger.key \
+            -out /etc/nginx/ssl/clearledger.crt \
+            -subj "/CN={{ ansible_host }}"
+        fi
+      args:
+        creates: /etc/nginx/ssl/clearledger.crt
+
+    - name: Deploy dynamic Nginx LB & TLS config
+      ansible.builtin.template:
+        src: templates/nginx-clearledger.conf.j2
+        dest: /etc/nginx/conf.d/clearledger.conf
+        mode: "0644"
+      notify: Reload Nginx
+
+    - name: Remove default Nginx site
+      ansible.builtin.file:
+        path: /etc/nginx/sites-enabled/default
+        state: absent
+      notify: Reload Nginx
+
+  handlers:
+    - name: Reload Nginx
+      ansible.builtin.service:
+        name: nginx
+        state: reloaded
+
+# 5. 백업 자동 실행/스케줄 및 Grafana 대시보드 프로비저닝
+- name: Automate Initial Backup & Grafana Provisioning
+  hosts: data
+  become: true
+  tasks:
+    - name: Copy Grafana provisioning directory to data01
+      ansible.builtin.copy:
+        src: ../config/monitoring/grafana/
+        dest: /opt/clearledger/grafana/
+        owner: ubuntu
+        group: ubuntu
+        mode: "0644"
+
+    - name: Inject Grafana provisioning into running Grafana container and restart
+      ansible.builtin.shell: |
+        sleep 10
+        GRAFANA_CID=$(docker ps -qf "name=grafana" | head -n 1)
+        if [ -n "$GRAFANA_CID" ]; then
+          docker cp /opt/clearledger/grafana/provisioning/. "$GRAFANA_CID":/etc/grafana/provisioning/
+          docker restart "$GRAFANA_CID"
+        fi
+      changed_when: true
+
+    - name: Run initial backup script once
+      ansible.builtin.shell: |
+        /opt/clearledger/backup.sh || true
+      changed_when: true
+
+    - name: Register daily automated backup cron job (03:00 AM)
+      ansible.builtin.cron:
+        name: "ClearLedger Daily Backup"
+        minute: "0"
+        hour: "3"
+        job: "/opt/clearledger/backup.sh >> /var/log/clearledger-backup.log 2>&1"
